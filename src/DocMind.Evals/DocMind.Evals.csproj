@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <!-- Cloud Shell may only have a newer runtime (it had .NET 11 on the real run): run on it rather than fail. -->
+    <RollForward>Major</RollForward>
     <OutputType>Exe</OutputType>
   </PropertyGroup>
   <ItemGroup>
