@@ -1,0 +1,63 @@
+@page "/usage"
+@inject UsageMeter Meter
+@inject AiModels Ai
+
+<PageTitle>DocMind · Usage</PageTitle>
+
+<h1>Usage and cost <small>today (UTC) · @Ai.ChatName</small></h1>
+
+<div class="tiles">
+    <div class="tile"><b>@_today.Questions</b><span>questions</span></div>
+    <div class="tile"><b>@((_today.ChatInputTokens + _today.ChatOutputTokens).ToString("N0"))</b><span>chat tokens (@_today.ChatInputTokens.ToString("N0") in · @_today.ChatOutputTokens.ToString("N0") out)</span></div>
+    <div class="tile"><b>@_today.EmbeddingTokens.ToString("N0")</b><span>embedding tokens</span></div>
+    <div class="tile money"><b>₹@Meter.Rupees(_today).ToString("0.00")</b><span>≈ US$@Meter.Dollars(_today).ToString("0.0000") at list prices</span></div>
+</div>
+
+<div class="meter">
+    @{ var used = _today.ChatInputTokens + _today.ChatOutputTokens + _today.EmbeddingTokens; var pct = Math.Min(100, 100.0 * used / Meter.Prices.DailyTokenBudget); }
+    <div class="meter-label">Daily token budget <b>@used.ToString("N0") of @Meter.Prices.DailyTokenBudget.ToString("N0")</b> <span class="muted">questions stop when it's used up, until midnight UTC</span></div>
+    <div class="bar @(pct > 80 ? "hot" : "")"><div style="width:@(pct.ToString("0.0", CultureInfo.InvariantCulture))%"></div></div>
+</div>
+
+<h3>Free allowances this month</h3>
+<div class="free">
+    @Free("Document Intelligence", _month.PagesAnalyzed, 500, "pages")
+    @Free("Language (PII)", _month.PiiRecords, 5000, "text records")
+    @Free("Content Safety (Prompt Shields)", _month.ShieldCalls, 5000, "calls")
+</div>
+
+<h3>Last 7 days</h3>
+<table class="docs">
+    <thead><tr><th>Day</th><th class="num">Questions</th><th class="num">Chat tokens</th><th class="num">Embedding tokens</th><th class="num">Cost</th></tr></thead>
+    <tbody>
+        @foreach (var d in _days)
+        {
+            <tr><td>@d.Id</td><td class="num">@d.Questions</td><td class="num">@((d.ChatInputTokens + d.ChatOutputTokens).ToString("N0"))</td>
+                <td class="num">@d.EmbeddingTokens.ToString("N0")</td><td class="num">₹@Meter.Rupees(d).ToString("0.00")</td></tr>
+        }
+    </tbody>
+</table>
+
+@code {
+    UsageDay _today = new();
+    UsageDay _month = new();
+    IReadOnlyList<UsageDay> _days = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        _today = await Meter.TodayAsync(default);
+        var recent = await Meter.RecentAsync(31, default);
+        _days = recent.Take(7).ToList();
+        var thisMonth = DateTime.UtcNow.ToString("yyyy-MM");
+        foreach (var d in recent.Where(d => d.Id.StartsWith(thisMonth)))
+        {
+            _month.PagesAnalyzed += d.PagesAnalyzed; _month.PiiRecords += d.PiiRecords; _month.ShieldCalls += d.ShieldCalls;
+        }
+    }
+
+    static RenderFragment Free(string name, int used, int limit, string unit) =>
+        @<div class="free-item">
+            <div class="meter-label">@name <b>@used.ToString("N0") of @limit.ToString("N0")</b> <span class="muted">@unit</span></div>
+            <div class="bar"><div style="width:@(Math.Min(100, 100.0 * used / limit).ToString("0.0", CultureInfo.InvariantCulture))%"></div></div>
+        </div>;
+}

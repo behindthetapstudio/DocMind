@@ -1,0 +1,45 @@
+name: Build and publish DocMind
+
+# Every push to main: build, run the tests, then publish the web app as a public container image on
+# GitHub Container Registry (free for public images): ghcr.io/<owner>/docmind-web
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '10.0.x' }
+      - run: dotnet build DocMind.slnx -c Release
+      - run: dotnet test tests/DocMind.Tests -c Release --no-build
+      # Episode 13: the evals are a quality gate. Offline (no model) the baseline is 8 of 14, so the bar is 50%:
+      # a change that makes retrieval worse fails the build.
+      - run: dotnet run --project src/DocMind.Evals -c Release --no-build -- --min 0.5
+
+  image:
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with: { registry: ghcr.io, username: '${{ github.actor }}', password: '${{ secrets.GITHUB_TOKEN }}' }
+      - id: owner
+        run: echo "lc=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: src/DocMind.Web/Dockerfile
+          push: true
+          tags: |
+            ghcr.io/${{ steps.owner.outputs.lc }}/docmind-web:latest
+            ghcr.io/${{ steps.owner.outputs.lc }}/docmind-web:${{ github.sha }}

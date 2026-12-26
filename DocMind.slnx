@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/DocMind.Contracts/DocMind.Contracts.csproj" />
+    <Project Path="src/DocMind.Core/DocMind.Core.csproj" />
+    <Project Path="src/DocMind.Web/DocMind.Web.csproj" />
+    <Project Path="src/DocMind.Processing/DocMind.Processing.csproj" />
+    <Project Path="src/DocMind.Evals/DocMind.Evals.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/DocMind.Tests/DocMind.Tests.csproj" />
+  </Folder>
+</Solution>

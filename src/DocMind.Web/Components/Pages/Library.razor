@@ -1,0 +1,134 @@
+@page "/library"
+@rendermode InteractiveServer
+@implements IDisposable
+@inject IServiceScopeFactory Scopes
+@inject ISearchIndex Index
+@inject IWebHostEnvironment Env
+
+<PageTitle>DocMind · Library</PageTitle>
+
+<div class="lib-head">
+    <h1>Library <small>@_docs.Count documents · @(_stats?.Chunks ?? 0) chunks</small></h1>
+    <div class="actions">
+        <label class="upload">
+            <InputFile OnChange="UploadAsync" multiple accept=".pdf,.docx,.txt,.md,.png,.jpg,.jpeg" />
+            Upload files
+        </label>
+        <button class="ghost" @onclick="LoadSamplesAsync">Load sample documents</button>
+    </div>
+</div>
+
+@if (_message is not null) { <div class="notice">@_message</div> }
+
+@if (_stats is not null)
+{
+    var pct = Math.Min(100, 100.0 * _stats.StorageBytes / _stats.LimitBytes);
+    <div class="meter">
+        <div class="meter-label">Search index storage <b>@Mb(_stats.StorageBytes) of @Mb(_stats.LimitBytes)</b> <span class="muted">(free tier) · vectors @Mb(_stats.VectorBytes)</span></div>
+        <div class="bar"><div style="width:@(pct.ToString("0.0", CultureInfo.InvariantCulture))%"></div></div>
+    </div>
+}
+
+<table class="docs">
+    <thead><tr><th>Document</th><th>Status</th><th class="num">Pages</th><th class="num">Chunks</th><th>Read with</th><th>Privacy &amp; safety</th><th></th></tr></thead>
+    <tbody>
+        @foreach (var d in _docs)
+        {
+            <tr>
+                <td><span class="ext">@Path.GetExtension(d.FileName).TrimStart('.').ToUpperInvariant()</span><b>@d.FileName</b><small>@Kb(d.SizeBytes)</small></td>
+                <td><span class="pill st-@d.Status.ToString().ToLowerInvariant()">@Label(d.Status)</span></td>
+                <td class="num">@(d.Pages > 0 ? d.Pages : "")</td>
+                <td class="num">@(d.Chunks > 0 ? d.Chunks : "")</td>
+                <td>@d.Extractor</td>
+                <td class="safety">
+                    @if (d.RedactedItems > 0) { <span class="tag pii">@d.RedactedItems redacted</span> }
+                    @if (d.QuarantinedParagraphs > 0) { <span class="tag inj">@d.QuarantinedParagraphs quarantined</span> }
+                    @if (d.Warning is not null) { <div class="warn">@d.Warning</div> }
+                    @if (d.Error is not null) { <div class="err">@d.Error</div> }
+                </td>
+                <td class="row-actions">
+                    <button class="link" title="Index again" @onclick="() => ReindexAsync(d.Id)">↻</button>
+                    <button class="link" title="Delete" @onclick="() => DeleteAsync(d.Id)">✕</button>
+                </td>
+            </tr>
+        }
+        @if (_docs.Count == 0)
+        {
+            <tr><td colspan="7" class="muted center">No documents yet. Upload a PDF, Word file, text file or a photo of a page, or load the samples.</td></tr>
+        }
+    </tbody>
+</table>
+
+@code {
+    List<DocumentRecord> _docs = [];
+    IndexStats? _stats;
+    string? _message;
+    Timer? _timer;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await RefreshAsync();
+        // While anything is being indexed, look again every 2 seconds.
+        _timer = new Timer(async _ =>
+        {
+            if (_docs.Any(d => d.Status is DocStatus.Queued or DocStatus.Extracting or DocStatus.Indexing))
+                await InvokeAsync(async () => { await RefreshAsync(); StateHasChanged(); });
+        }, null, 2000, 2000);
+    }
+
+    async Task RefreshAsync()
+    {
+        using var scope = Scopes.CreateScope();
+        _docs = (await scope.ServiceProvider.GetRequiredService<DocumentService>().ListAsync(default)).ToList();
+        _stats = await Index.StatsAsync(default);
+    }
+
+    async Task UploadAsync(InputFileChangeEventArgs e)
+    {
+        _message = null;
+        using var scope = Scopes.CreateScope();
+        var docs = scope.ServiceProvider.GetRequiredService<DocumentService>();
+        foreach (var f in e.GetMultipleFiles(20))
+        {
+            try
+            {
+                await using var s = f.OpenReadStream(DocumentService.MaxBytes);
+                await docs.UploadAsync(f.Name, f.ContentType, s, default);
+            }
+            catch (Exception ex) { _message = $"{f.Name}: {ex.Message}"; }
+        }
+        await RefreshAsync();
+    }
+
+    async Task LoadSamplesAsync()
+    {
+        using var scope = Scopes.CreateScope();
+        var n = await scope.ServiceProvider.GetRequiredService<DocumentService>().LoadSamplesAsync(Samples.Folder(Env), default);
+        _message = $"Queued {n} sample documents from Hoysala Cycleworks (an invented company).";
+        await RefreshAsync();
+    }
+
+    async Task DeleteAsync(string id)
+    {
+        using var scope = Scopes.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<DocumentService>().DeleteAsync(id, default);
+        await RefreshAsync();
+    }
+
+    async Task ReindexAsync(string id)
+    {
+        using var scope = Scopes.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<DocumentService>().ReindexAsync(id, default);
+        await RefreshAsync();
+    }
+
+    static string Label(DocStatus s) => s switch
+    {
+        DocStatus.Queued => "Queued", DocStatus.Extracting => "Reading…", DocStatus.Indexing => "Indexing…",
+        DocStatus.Ready => "Ready", _ => "Failed",
+    };
+    static string Kb(long b) => b < 1024 * 1024 ? $"{b / 1024.0:0} KB" : $"{b / 1048576.0:0.0} MB";
+    static string Mb(long b) => $"{b / 1048576.0:0.00} MB";
+
+    public void Dispose() => _timer?.Dispose();
+}

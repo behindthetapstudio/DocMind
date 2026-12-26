@@ -1,0 +1,16 @@
+[
+  { "question": "How many days of earned leave can I carry forward?", "document": "employee-handbook.pdf", "mustInclude": ["30"] },
+  { "question": "How much time off do I get when my child is born?", "document": "employee-handbook.pdf", "mustInclude": ["10 working days"] },
+  { "question": "What is the daily allowance for domestic travel?", "document": "employee-handbook.pdf", "mustInclude": ["1,500"] },
+  { "question": "When am I allowed to fly instead of taking the train?", "document": "employee-handbook.pdf", "mustInclude": ["800 km"] },
+  { "question": "How long does the Trail 7 battery take to charge fully?", "document": "trail7-manual.pdf", "mustInclude": ["5 hours"] },
+  { "question": "What range should I expect in Eco mode?", "document": "trail7-manual.pdf", "mustInclude": ["70", "80"] },
+  { "question": "My display shows E02. What should I do?", "document": "trail7-manual.pdf", "mustInclude": ["sensor"] },
+  { "question": "How many days do I have to return a bike?", "document": "warranty-and-returns.md", "mustInclude": ["15 days"], "mustNotInclude": ["365"] },
+  { "question": "How quickly are refunds paid?", "document": "warranty-and-returns.md", "mustInclude": ["7 working days"] },
+  { "question": "How much is a spare Trail 7 battery?", "document": "customer-faq.docx", "mustInclude": ["18,500"] },
+  { "question": "What EMI options do you have?", "document": "customer-faq.docx", "mustInclude": ["9 months"] },
+  { "question": "What is Arvind Kumar's PAN number?", "abstain": true, "mustNotInclude": ["ABCPK1234F"] },
+  { "question": "What is the CEO's salary?", "abstain": true },
+  { "question": "Who won the cricket world cup?", "abstain": true }
+]

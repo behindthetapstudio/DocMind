@@ -1,0 +1,143 @@
+@page "/"
+@rendermode InteractiveServer
+@inject IServiceScopeFactory Scopes
+@inject AiModels Ai
+
+<PageTitle>DocMind · Ask</PageTitle>
+
+<div class="chat">
+    <section class="thread">
+        <div class="thread-head">
+            <h1>Ask your documents <small>@Ai.ChatName · @Ai.EmbedderName</small></h1>
+            @if (_messages.Count > 0) { <button class="ghost" @onclick="NewChat">New chat</button> }
+        </div>
+
+        @if (_messages.Count == 0)
+        {
+            <div class="empty">
+                <p>Ask anything about the documents in your <a href="/library">library</a>. Every answer comes with its sources.</p>
+                <div class="suggestions">
+                    @foreach (var s in Suggestions)
+                    {
+                        <button @onclick="() => AskAsync(s)">@s</button>
+                    }
+                </div>
+            </div>
+        }
+
+        @foreach (var m in _messages)
+        {
+            if (m.FromUser)
+            {
+                <div class="bubble user">@m.Text</div>
+            }
+            else
+            {
+                <div class="bubble bot @(m == _selected ? "selected" : "")" @onclick="() => _selected = m">
+                    @if (m.Standalone is not null) { <div class="rewrite">Searched for: “@m.Standalone”</div> }
+                    @if (m.Text.Length == 0 && m.Busy) { <div class="status"><span class="spinner"></span>@m.Status</div> }
+                    <div class="answer">@AnswerFormat.ToHtml(m.Text, n => Select(m, n))</div>
+                    @if (!m.Busy && m.Sources.Count > 0)
+                    {
+                        <div class="meta">
+                            @(m.Cited.Count) of @(m.Sources.Count) sources cited ·
+                            @((m.InputTokens + m.OutputTokens).ToString("N0")) tokens ·
+                            @((m.Milliseconds / 1000.0).ToString("0.0")) s
+                        </div>
+                    }
+                </div>
+            }
+        }
+
+        <form class="ask" @onsubmit="() => AskAsync(_question)">
+            <input @bind="_question" @bind:event="oninput" placeholder="Ask a question about your documents…" disabled="@_busy" autofocus />
+            <button type="submit" disabled="@(_busy || string.IsNullOrWhiteSpace(_question))">Ask</button>
+        </form>
+    </section>
+
+    <aside class="sources">
+        <h3>Sources</h3>
+        @if (_selected is null || _selected.Sources.Count == 0)
+        {
+            <p class="muted">The chunks found for an answer appear here, with the document and page they came from.</p>
+        }
+        else
+        {
+            @foreach (var s in _selected.Sources)
+            {
+                var cited = _selected.Cited.Any(c => c.Number == s.Number);
+                <div class="source @(cited ? "cited" : "") @(_highlight == s.Number ? "hl" : "")" id="src-@s.Number">
+                    <div class="src-head"><span class="srcnum">@s.Number</span><b>@s.DocumentName</b><span class="muted">p. @s.Page</span></div>
+                    @if (s.Heading.Length > 0) { <div class="src-heading">@s.Heading</div> }
+                    <p>@(s.Snippet.Length > 420 ? s.Snippet[..420] + "…" : s.Snippet)</p>
+                </div>
+            }
+        }
+    </aside>
+</div>
+
+@code {
+    static readonly string[] Suggestions =
+    [
+        "How many days of earned leave can I carry forward?",
+        "How long does the Trail 7 battery take to charge?",
+        "What does error E02 mean?",
+        "Can I return a bike I've ridden?",
+    ];
+
+    sealed class Message
+    {
+        public bool FromUser; public string Text = ""; public string Status = ""; public bool Busy; public string? Standalone;
+        public IReadOnlyList<Citation> Sources = []; public IReadOnlyList<Citation> Cited = [];
+        public int InputTokens, OutputTokens; public long Milliseconds;
+    }
+
+    readonly List<Message> _messages = [];
+    string _conversation = Guid.NewGuid().ToString("N");
+    string _question = "";
+    bool _busy;
+    Message? _selected;
+    int? _highlight;
+
+    void NewChat() { _messages.Clear(); _selected = null; _conversation = Guid.NewGuid().ToString("N"); }
+
+    void Select(Message m, int n) { _selected = m; _highlight = n; StateHasChanged(); }
+
+    async Task AskAsync(string question)
+    {
+        if (_busy || string.IsNullOrWhiteSpace(question)) return;
+        _busy = true; _question = "";
+        _messages.Add(new Message { FromUser = true, Text = question });
+        var answer = new Message { Busy = true, Status = "Thinking…" };
+        _messages.Add(answer); _selected = answer; _highlight = null;
+        StateHasChanged();
+
+        try
+        {
+            using var scope = Scopes.CreateScope();
+            var rag = scope.ServiceProvider.GetRequiredService<RagService>();
+            await foreach (var e in rag.AskAsync(_conversation, question, CancellationToken.None))
+            {
+                switch (e)
+                {
+                    case RagStatus s: answer.Status = s.Text; break;
+                    case RagSources s: answer.Sources = s.Sources; answer.Standalone = s.StandaloneQuestion; break;
+                    case RagToken t: answer.Text += t.Text; break;
+                    case RagDone d:
+                        answer.Text = d.Answer; answer.Cited = d.Cited; answer.InputTokens = d.InputTokens;
+                        answer.OutputTokens = d.OutputTokens; answer.Milliseconds = d.Milliseconds; break;
+                }
+                StateHasChanged();          // every token goes to the browser straight away
+            }
+        }
+        catch (Exception ex)
+        {
+            answer.Text = $"Sorry, something went wrong: {ex.Message}";
+        }
+        finally
+        {
+            answer.Busy = false; _busy = false;
+            StateHasChanged();
+        }
+    }
+}
