@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json.Serialization;
@@ -122,16 +123,27 @@ public sealed class ContentSafetyShield(HttpClient http, Uri endpoint, TokenCred
 
     async Task<ShieldResponse> ShieldAsync(string userPrompt, string[] documents, CancellationToken ct)
     {
-        var token = await credential.GetTokenAsync(new TokenRequestContext(["https://cognitiveservices.azure.com/.default"]), ct);
-        using var req = new HttpRequestMessage(HttpMethod.Post, new Uri(endpoint, "contentsafety/text:shieldPrompt?api-version=2024-09-01"))
+        // The free tier allows only a few calls a second. Seven documents indexed at once got
+        // "429 Too Many Requests" on the real Azure run, so we wait as long as it asks and try again.
+        for (var attempt = 1; ; attempt++)
         {
-            Content = JsonContent.Create(new { userPrompt, documents }),
-        };
-        req.Headers.Authorization = new("Bearer", token.Token);
-        using var res = await http.SendAsync(req, ct);
-        res.EnsureSuccessStatusCode();
-        await usage.AddAsync(u => u.ShieldCalls++, ct);
-        return (await res.Content.ReadFromJsonAsync<ShieldResponse>(ct))!;
+            var token = await credential.GetTokenAsync(new TokenRequestContext(["https://cognitiveservices.azure.com/.default"]), ct);
+            using var req = new HttpRequestMessage(HttpMethod.Post, new Uri(endpoint, "contentsafety/text:shieldPrompt?api-version=2024-09-01"))
+            {
+                Content = JsonContent.Create(new { userPrompt, documents }),
+            };
+            req.Headers.Authorization = new("Bearer", token.Token);
+            using var res = await http.SendAsync(req, ct);
+            if (res.StatusCode == HttpStatusCode.TooManyRequests && attempt < 5)
+            {
+                var wait = res.Headers.RetryAfter?.Delta ?? TimeSpan.FromSeconds(2 * attempt);
+                await Task.Delay(wait, ct);
+                continue;
+            }
+            res.EnsureSuccessStatusCode();
+            await usage.AddAsync(u => u.ShieldCalls++, ct);
+            return (await res.Content.ReadFromJsonAsync<ShieldResponse>(ct))!;
+        }
     }
 
     sealed record Analysis([property: JsonPropertyName("attackDetected")] bool AttackDetected);
