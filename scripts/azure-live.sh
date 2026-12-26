@@ -57,7 +57,7 @@ delete)
   az group delete -n $RG --yes && ok "gone"
   # AI accounts are soft-deleted for 48 hours, and a soft-deleted free (F0) account still counts as
   # "your one free account". Purge them so you can deploy again straight away.
-  for a in $(az cognitiveservices account list-deleted --query "[?contains(name,'$SUF')].[name,location] | [].join(',', @)" -o tsv); do
+  for a in $(az cognitiveservices account list-deleted --query "[?contains(name,'$SUF')].join(',', [name, location])" -o tsv); do
     n=${a%,*}; l=${a#*,}
     az cognitiveservices account purge -n $n -g $RG -l "$l" -o none && ok "purged soft-deleted $n"
   done
