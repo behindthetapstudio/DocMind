@@ -7,7 +7,9 @@
     <ProjectReference Include="..\DocMind.Core\DocMind.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.ApplicationInsights.WorkerService" Version="3.2.0" />
+    <!-- Stay on 2.x: Worker.ApplicationInsights is built against Application Insights 2.x. Version 3 removed
+         ITelemetryInitializer, which compiles fine and then crashes the worker on startup (found on the real Azure run). -->
+    <PackageReference Include="Microsoft.ApplicationInsights.WorkerService" Version="2.23.0" />
     <PackageReference Include="Microsoft.Azure.Functions.Worker" Version="2.52.0" />
     <PackageReference Include="Microsoft.Azure.Functions.Worker.Sdk" Version="2.1.0" />
     <PackageReference Include="Microsoft.Azure.Functions.Worker.Extensions.Storage.Queues" Version="5.5.6" />
